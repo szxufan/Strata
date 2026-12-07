@@ -95,10 +95,10 @@ inline hipError_t strata_device_get_attribute(int* v, hipDeviceAttribute_t a, in
 }
 #define cudaDeviceGetAttribute strata_device_get_attribute
 #define cudaDeviceSynchronize hipDeviceSynchronize
-#define cudaDeviceGetStreamPriorityRange hipDeviceGetStreamPriorityRange
 #define cudaDeviceCanAccessPeer hipDeviceCanAccessPeer
 #define cudaDeviceEnablePeerAccess hipDeviceEnablePeerAccess
 #define cudaDeviceDisablePeerAccess hipDeviceDisablePeerAccess
+#define cudaDeviceGetStreamPriorityRange hipDeviceGetStreamPriorityRange
 #define cudaDriverGetVersion hipDriverGetVersion
 #define cudaRuntimeGetVersion hipRuntimeGetVersion
 #define cudaSetDeviceFlags hipSetDeviceFlags

@@ -14,6 +14,7 @@
 // the real count comes from `step[kStepWidth]` as for every other capturable QSA kernel.
 #pragma once
 
+#include "strata/kernels/kv_fp8.hpp"
 #include "strata/kernels/qsa.hpp"
 
 #include <cstdint>
@@ -30,7 +31,21 @@ struct QsaAttnPools {
     const uint8_t* k_q4 = nullptr;      ///< q4_0 block_q4_0 [page][kv_head][page_size][head_dim / 32 * 18]
     const uint8_t* v_q4 = nullptr;
     const int32_t* page_table = nullptr;
+    /// `--kv fp8` (kv_fp8.hpp): k_q / v_q hold E4M3 bytes instead of int8 codes (same layout and scales).  Takes the process-wide
+    /// switch at construction, so every site that builds pools gets it; false (the default) leaves every kernel as it was.
+#if defined(STRATA_KV_FP8)
+    bool fp8 = kv_fp8_enabled();
+#endif
 };
+/// True when the pools hold E4M3 bytes (--kv fp8); constant false in a build without STRATA_KV_FP8.
+STRATA_KVF8_HD bool qsa_pools_fp8(const QsaAttnPools& p) {
+#if defined(STRATA_KV_FP8)
+    return p.fp8;
+#else
+    (void) p;
+    return false;
+#endif
+}
 
 /// Batch windows: every query's own K/V pools - query z reads p[z] (z < n).  n = 0: the call's one `pools`.
 inline constexpr int kAttnRowsMax = 8;
@@ -38,6 +53,7 @@ struct QsaAttnPoolsRows {
     QsaAttnPools p[kAttnRowsMax];
     int n = 0;
 };
+static_assert(sizeof(QsaAttnPoolsRows) <= 2048, "sm_86 4KB kernel param limit");
 
 /// Scratch floats for `cap` selected cells: partial accumulators, maxima and sums.
 uint64_t qsa_decode_attn_scratch_floats(int64_t cap, const QsaShapes& s);
@@ -57,6 +73,7 @@ constexpr int kQsaAttnMaxSlots = 8;
 struct QsaAttnSlotPools {
     QsaAttnPools p[kQsaAttnMaxSlots];
 };
+static_assert(sizeof(QsaAttnSlotPools) <= 2048, "sm_86 4KB kernel param limit");
 
 /// qsa_decode_attn_batch for `n_q` queries that each attend over their OWN pools (`pools.p[i]`, one KV cache per batch
 /// slot): one launch instead of one call per query, every block computing exactly what the per-query call computes.

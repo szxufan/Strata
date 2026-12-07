@@ -64,6 +64,8 @@ build-vision-cuda12.bat
 /terminal/engine/
 /terminal/engine-sycl/
 /engine-sycl/
+/terminal/engine-feed/
+/engine-feed/
 /terminal/engine-cuda12/
 /engine-cuda12/
 /terminal/build-release*/
@@ -122,3 +124,6 @@ node_modules/
 /build-vision-spark/
 /terminal/.venv-build/
 /.venv-build/
+
+# scratch folder of local audit scripts (never committed)
+_tmp_audit/
