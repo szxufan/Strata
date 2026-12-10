@@ -1,0 +1,190 @@
+#!/bin/bash
+# strata-model - which model the Strata server on this machine serves, and how to change it.
+#
+# Each model is a Docker container with its own config, engine and model files.  The containers share port 8080 and the two
+# graphics cards, so one runs at a time; a switch only changes which container is running, nothing is rewritten.
+#
+#   strata-model              what is serving now
+#   strata-model flashnext    Qwen3.8-Flash-Next   (container strata,        strata-orca-iq3_xxs.json)
+#   strata-model qwen4        Qwen4-35B-A3B        (container strata-qwen4,  strata-qwen4-35b-a3b.json): one card, GPU 0
+#   strata-model qwen4-2gpu   Qwen4-35B-A3B        (container strata-qwen4-2gpu, strata-qwen4-35b-a3b-2gpu.json): both cards, layers 0-19 on
+#                             GPU 0 and 20-39 on GPU 1.  Measured here 2026-12-07 (UD-IQ3_XXS): long prompts read 65 % faster (16K),
+#                             but 12 % slower at decoding than the one-card start, which is the better default
+#   strata-model abliterated  Qwen4-35B-A3B abliterated (container strata-qwen4-abliterated,
+#                             strata-qwen4-35b-a3b-abliterated.json): orcarouter's Mix-33G build, one card, GPU 0, 128K context
+#   strata-model abliterated-1m       the same build with the model's full 1,048,576-token context, one card, GPU 0
+#   strata-model abliterated-1m-2gpu  the same, both cards, layers 0-19 on GPU 0 and 20-39 on GPU 1
+#   strata-model abliterated-512k-b4  the same build, 524,288-token context, both cards, 4 batch slots: up to four requests
+#                             decode together.  Measured here 2026-12-10: one request alone 75-77 tok/s; four at once 185 tok/s in
+#                             total, 48 tok/s each; 1M would leave room for 2 slots only (121 tok/s with two)
+#   strata-model restart      start the model that is serving now again
+#   strata-model stop         stop whichever is running
+#   strata-model logs [N]     the last N lines of the serving container's log (default 40; API keys are hidden)
+#
+# A switch stops the running container (the engine gets 120 s to shut down), starts the other and waits until the model is loaded.
+# Only Docker's own state is kept: after a reboot the container that was running comes back (restart policy unless-stopped).
+
+set -u
+PORT=8080
+REPO=/home/xufan/Strata-rocm
+STOP_TIMEOUT=120          # seconds the engine gets to shut down
+LOAD_TIMEOUT=1800         # seconds to wait for a model to load
+
+MODELS=(flashnext qwen4 qwen4-2gpu abliterated abliterated-1m abliterated-1m-2gpu abliterated-512k-b4)
+declare -A CONTAINER=([flashnext]=strata [qwen4]=strata-qwen4 [qwen4-2gpu]=strata-qwen4-2gpu [abliterated]=strata-qwen4-abliterated
+                     [abliterated-1m]=strata-qwen4-abliterated-1m [abliterated-1m-2gpu]=strata-qwen4-abliterated-1m-2gpu
+                     [abliterated-512k-b4]=strata-qwen4-abliterated-512k-b4)
+declare -A CONFIG=([flashnext]=strata-orca-iq3_xxs.json [qwen4]=strata-qwen4-35b-a3b.json [qwen4-2gpu]=strata-qwen4-35b-a3b-2gpu.json
+                   [abliterated]=strata-qwen4-35b-a3b-abliterated.json
+                   [abliterated-1m]=strata-qwen4-35b-a3b-abliterated-1m.json [abliterated-1m-2gpu]=strata-qwen4-35b-a3b-abliterated-1m-2gpu.json
+                   [abliterated-512k-b4]=strata-qwen4-35b-a3b-abliterated-512k-2gpu-b4.json)
+declare -A TITLE=([flashnext]="Qwen3.8-Flash-Next" [qwen4]="Qwen4-35B-A3B" [qwen4-2gpu]="Qwen4-35B-A3B" [abliterated]="Qwen4-35B-A3B abliterated"
+                  [abliterated-1m]="Qwen4-35B-A3B abliterated, 1M" [abliterated-1m-2gpu]="Qwen4-35B-A3B abliterated, 1M"
+                  [abliterated-512k-b4]="Qwen4-35B-A3B abliterated, 512K")
+
+die() { echo "strata-model: $*" >&2; exit 1; }
+
+# the API keys of the configs, replaced in anything the script prints
+redact() {
+  local keys
+  keys=$(python3 - "$REPO" <<'PY'
+import json, sys
+from pathlib import Path
+for p in sorted(Path(sys.argv[1]).glob("strata-*.json")):
+    try:
+        k = json.loads(p.read_text(encoding="utf-8")).get("api_key")
+    except (OSError, ValueError):
+        continue
+    if k:
+        print(len(str(k)), str(k))
+PY
+) || keys=""
+  if [ -z "$keys" ]; then cat; return; fi
+  KEYLIST="$keys" python3 -c '
+import os, sys
+data = sys.stdin.buffer.read()
+for line in os.environ["KEYLIST"].splitlines():
+    n, _, key = line.partition(" ")
+    if key:
+        data = data.replace(key.encode(), b"<api key>")
+sys.stdout.buffer.write(data)'
+}
+
+state_of() {
+  local s
+  s=$(docker inspect "$1" --format '{{.State.Status}}' 2>/dev/null | tr -d '[:space:]')
+  echo "${s:-missing}"
+}
+is_up() { [ "$(state_of "$1")" = "running" ]; }
+
+health() { curl -s -m 3 "http://127.0.0.1:$PORT/health" 2>/dev/null; }
+
+show() {
+  local h first=1
+  for m in "${MODELS[@]}"; do
+    local c=${CONTAINER[$m]} st
+    st=$(state_of "$c")
+    case "$st" in
+      running)  st="running" ;;
+      missing)  st="container not created" ;;
+      *)        st="$st (exit $(docker inspect "$c" --format '{{.State.ExitCode}}' 2>/dev/null | tr -d '[:space:]'))" ;;
+    esac
+    printf '%-20s %-32s container %-32s %s\n' "$m" "${TITLE[$m]}" "$c" "$st"
+  done
+  h=$(health)
+  if [ -n "$h" ]; then
+    python3 -c '
+import json, sys
+h = json.loads(sys.argv[1])
+print("serving:  model %s, loaded %s, context %s%s" % (h.get("model"), h.get("loaded"), h.get("max_context"),
+      (", family " + str(h["family"])) if h.get("family") else ""))' "$h" 2>/dev/null || echo "serving:  the server answers /health with: $h"
+  else
+    echo "serving:  nothing answers on port $PORT"
+  fi
+}
+
+wait_loaded() {      # container
+  local c=$1 start=$SECONDS
+  while :; do
+    local h loaded
+    h=$(health)
+    loaded=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("loaded"))' "$h" 2>/dev/null)
+    if [ "$loaded" = "True" ]; then
+      python3 -c 'import json,sys; h=json.loads(sys.argv[1]); print("loaded:   model %s, context %s  (%d s)" % (h.get("model"), h.get("max_context"), int(sys.argv[2])))' "$h" $((SECONDS - start))
+      return 0
+    fi
+    if ! is_up "$c"; then
+      echo "the container $c stopped while loading. Last lines of its log:" >&2
+      docker logs --tail 30 "$c" 2>&1 | redact | cut -c1-220 >&2
+      return 1
+    fi
+    if [ $((SECONDS - start)) -ge $LOAD_TIMEOUT ]; then
+      echo "the model did not load within $LOAD_TIMEOUT s (the container still runs). Last lines of its log:" >&2
+      docker logs --tail 30 "$c" 2>&1 | redact | cut -c1-220 >&2
+      return 1
+    fi
+    sleep 5
+  done
+}
+
+start_model() {      # model
+  local m=$1 c=${CONTAINER[$1]} st h other prev="" rc=0
+  st=$(state_of "$c")
+  [ "$st" != "missing" ] || die "container $c does not exist (nothing was stopped)"
+  h=$(health)
+  if [ "$st" = "running" ] && [ -n "$h" ] && [ "$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("loaded"))' "$h" 2>/dev/null)" = "True" ]; then
+    echo "$m (${TITLE[$m]}) is already serving"; show; return 0
+  fi
+  for other in "${CONTAINER[@]}"; do
+    [ "$other" != "$c" ] || continue
+    if is_up "$other"; then
+      prev=$other
+      echo "stopping $other (the engine gets up to $STOP_TIMEOUT s) ..."
+      docker stop -t "$STOP_TIMEOUT" "$other" >/dev/null || die "could not stop $other"
+    fi
+  done
+  echo "starting $c (${TITLE[$m]}): loading the model, a few minutes ..."
+  if ! docker start "$c" >/dev/null; then
+    [ -z "$prev" ] || docker start "$prev" >/dev/null
+    die "could not start $c${prev:+; $prev was started again}"
+  fi
+  wait_loaded "$c" || rc=$?
+  if [ $rc -ne 0 ] && [ "$(state_of "$c")" != "running" ]; then
+    # the new model stopped while loading: the model that served before comes back, so the port is not left without a server
+    docker stop -t 5 "$c" >/dev/null 2>&1          # ends its restart loop (restart policy unless-stopped)
+    if [ -n "$prev" ]; then
+      echo "the switch failed: starting $prev again ..." >&2
+      docker start "$prev" >/dev/null && wait_loaded "$prev" >&2
+    fi
+    exit 1
+  fi
+  [ $rc -eq 0 ] || exit 1
+}
+
+case "${1:-status}" in
+  status|"") show ;;
+  flashnext|qwen4|qwen4-2gpu|abliterated|abliterated-1m|abliterated-1m-2gpu|abliterated-512k-b4) start_model "$1" ;;
+  restart)
+    cur=""
+    for m in "${MODELS[@]}"; do is_up "${CONTAINER[$m]}" && cur=$m; done
+    [ -n "$cur" ] || die "no model container is running"
+    echo "restarting $cur (${TITLE[$cur]}) ..."
+    docker stop -t "$STOP_TIMEOUT" "${CONTAINER[$cur]}" >/dev/null
+    docker start "${CONTAINER[$cur]}" >/dev/null
+    wait_loaded "${CONTAINER[$cur]}"
+    ;;
+  stop)
+    for m in "${MODELS[@]}"; do
+      if is_up "${CONTAINER[$m]}"; then echo "stopping ${CONTAINER[$m]} ..."; docker stop -t "$STOP_TIMEOUT" "${CONTAINER[$m]}" >/dev/null; fi
+    done
+    show
+    ;;
+  logs)
+    cur=""
+    for m in "${MODELS[@]}"; do is_up "${CONTAINER[$m]}" && cur=${CONTAINER[$m]}; done
+    [ -n "$cur" ] || die "no model container is running"
+    docker logs --tail "${2:-40}" "$cur" 2>&1 | redact | cut -c1-220
+    ;;
+  -h|--help|help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command '$1' (strata-model help lists them)" ;;
+esac
