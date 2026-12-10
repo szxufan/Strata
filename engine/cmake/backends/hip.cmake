@@ -19,6 +19,10 @@ macro(strata_hip_gfx906_toolchain)
   target_link_libraries(CUDA::cublas INTERFACE roc::hipblas CUDA::cudart)
   set(CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/include/strata/platform/hip_compat)
   include_directories(BEFORE ${CMAKE_CURRENT_SOURCE_DIR}/include/strata/platform/hip_compat)
+  # The same shim goes in front of every HIP source, as the wave32 backend does it (cmake/hip_backend.cmake).  nvcc knows __forceinline__ as a
+  # keyword whatever the include order; HIP's clang only after a runtime header, and a .cu file reaches a header that uses it (kv_fp8.hpp through
+  # kv_stream.hpp, mrope.hpp, pdl.hpp) before its own #include <cuda_runtime.h>
+  add_compile_options("$<$<COMPILE_LANGUAGE:HIP>:-include>" "$<$<COMPILE_LANGUAGE:HIP>:${CMAKE_CURRENT_SOURCE_DIR}/include/strata/platform/hip_compat/cuda_runtime.h>")
   add_compile_definitions(STRATA_HIP_GFX906=1)
   message(STATUS "Strata: HIP (gfx906 compat) enabled, arch ${CMAKE_HIP_ARCHITECTURES}")
   set(_strata_gpu_runtime_target CUDA::cudart)
