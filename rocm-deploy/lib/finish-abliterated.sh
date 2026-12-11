@@ -3,9 +3,14 @@
 # the model for the engine, write its run config and create its container (not started).  Nothing here stops or starts a serving
 # container: "strata-model abliterated" switches to it when you want it.  Start it with abliterated-download.sh start.
 set -u
-LIB=/home/xufan/.local/lib/strata-model
-D=/home/xufan/Qwen4-35B-A3B-abliterated-GGUF
-REPO=/home/xufan/Strata-rocm
+# The paths come from ~/.config/strata-model/paths (KEY=VALUE lines; another file: STRATA_MODEL_PATHS).  A key the file does
+# not set is the default under the home directory.  The keys: REPO, LIB, ABLITERATED_DIR, QWEN4_IQ3_DIR, QWEN4_STRATA_DIR
+# (README.md).  The read comes first: the defaults below may use what the file set.
+PATHS=${STRATA_MODEL_PATHS:-$HOME/.config/strata-model/paths}
+[ -r "$PATHS" ] && . "$PATHS"
+LIB=${LIB:-$HOME/.local/lib/strata-model}
+D=${ABLITERATED_DIR:-$HOME/Qwen4-35B-A3B-abliterated-GGUF}               # the abliterated model folder
+REPO=${REPO:-$HOME/Strata-rocm}
 IMG=mixa3607/rocm-gfx906:7.14-complete
 FILE=Qwen4-35B-A3B-abliterated-Mix-33G.gguf
 PREP=$D/prepared
@@ -30,7 +35,7 @@ bash "$LIB/prepare-abliterated.sh" || fail "preparing the model failed"
 
 if [ ! -f "$REPO/$CFG" ]; then
   say "writing the run config $CFG"
-  docker run --rm -i -u 1000:1000 -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -v "$REPO:$REPO" -v "$D:$D" -w "$REPO/terminal" "$IMG" \
+  docker run --rm -i -u "$(id -u):$(id -g)" -e HOME=/tmp -e REPO="$REPO" -e PYTHONDONTWRITEBYTECODE=1 -v "$REPO:$REPO" -v "$D:$D" -w "$REPO/terminal" "$IMG" \
       "$REPO/.venv-906/bin/python" - < "$LIB/make_qwen4_config.py" \
       --out "$CFG" --model-name qwen4-35b-a3b-abliterated-mix-33g \
       --trunk "$TRUNK" --ple "$D/$FILE" --pack "packs/$PACKTAG" --profile "$PREP/expert-profile-40x256.bin" \

@@ -9,7 +9,9 @@ import json
 import sys
 from pathlib import Path
 
-REPO = Path("/home/xufan/Strata-rocm")
+import os
+
+REPO = Path(os.environ.get("REPO") or Path.home() / "Strata-rocm")   # the caller passes REPO (finish-abliterated.sh)
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--out", required=True, help="the new config, as a name in the repository's root")

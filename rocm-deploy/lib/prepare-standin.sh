@@ -2,12 +2,18 @@
 # Prepare the Unsloth UD-IQ3_XXS stand-in the way the installer does (terminal/setup.py, install_qwen4_gguf), without touching any file of the
 # Flash-Next install: the 40-block trunk view, the pack (iq_pack --compat-bf16), the tokenizer, the uniform expert profile and the draft
 # layer's runtime (the installer's BF16 route: mtp_fetch -> mtp_pack -> mtp_rt).  The tools run in a throwaway ROCm container as the user
-# (uid 1000), so every file written is the user's.  Each step is skipped when its output is already there.
+# (the user who runs it), so every file written is the user's.  Each step is skipped when its output is already there.
 set -u
-SRC=/home/xufan/Qwen4-35B-A3B-GGUF-IQ3_XXS
-OFF=/home/xufan/Qwen4-35B-A3B-Strata
+# The paths come from ~/.config/strata-model/paths (KEY=VALUE lines; another file: STRATA_MODEL_PATHS).  A key the file does
+# not set is the default under the home directory.  The keys: REPO, LIB, ABLITERATED_DIR, QWEN4_IQ3_DIR, QWEN4_STRATA_DIR
+# (README.md).  The read comes first: the defaults below may use what the file set.
+PATHS=${STRATA_MODEL_PATHS:-$HOME/.config/strata-model/paths}
+[ -r "$PATHS" ] && . "$PATHS"
+QWEN4_IQ3_DIR=${QWEN4_IQ3_DIR:-$HOME/Qwen4-35B-A3B-GGUF-IQ3_XXS}                # Unsloth UD-IQ3_XXS
+OFF=${QWEN4_STRATA_DIR:-$HOME/Qwen4-35B-A3B-Strata}                       # the official download (tokenizer, draft layer)
+REPO=${REPO:-$HOME/Strata-rocm}
+SRC=$QWEN4_IQ3_DIR
 PREP=$SRC/prepared
-REPO=/home/xufan/Strata-rocm
 PACK=$REPO/packs/qwen4-ud-iq3_xxs
 TRUNK=$PREP/trunk40-UD-IQ3_XXS.gguf
 SHARD1=$SRC/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf
@@ -20,7 +26,7 @@ mkdir -p "$PREP"
 : > "$LOG"
 say() { echo "$(date '+%H:%M:%S') $*" | tee -a "$LOG"; }
 in_ct() {   # run a shell snippet in the throwaway container, as the user
-  docker run --rm -u 1000:1000 -e HOME=/tmp/home -e PYTHONDONTWRITEBYTECODE=1 -e HF_ENDPOINT=https://hf-mirror.com \
+  docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp/home -e PYTHONDONTWRITEBYTECODE=1 -e HF_ENDPOINT=https://hf-mirror.com \
     -v "$REPO:$REPO" -v "$SRC:$SRC" -v "$OFF:$OFF" -w "$REPO/terminal" "$IMG" bash -c "mkdir -p /tmp/home; $1" >> "$LOG" 2>&1
 }
 PY=$REPO/.venv-906/bin/python

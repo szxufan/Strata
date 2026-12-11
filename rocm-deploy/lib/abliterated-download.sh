@@ -17,8 +17,13 @@
 # The follow-up (finish-abliterated.sh, started with the download): waits for SHA256OK, prepares the model for the engine, writes
 # its run config, creates its container (not started) and adds "abliterated" to strata-model.  After a reboot run "start" again.
 set -u
-LIB=/home/xufan/.local/lib/strata-model
-D=/home/xufan/Qwen4-35B-A3B-abliterated-GGUF
+# The paths come from ~/.config/strata-model/paths (KEY=VALUE lines; another file: STRATA_MODEL_PATHS).  A key the file does
+# not set is the default under the home directory.  The keys: REPO, LIB, ABLITERATED_DIR, QWEN4_IQ3_DIR, QWEN4_STRATA_DIR
+# (README.md).  The read comes first: the defaults below may use what the file set.
+PATHS=${STRATA_MODEL_PATHS:-$HOME/.config/strata-model/paths}
+[ -r "$PATHS" ] && . "$PATHS"
+LIB=${LIB:-$HOME/.local/lib/strata-model}
+D=${ABLITERATED_DIR:-$HOME/Qwen4-35B-A3B-abliterated-GGUF}               # the abliterated model folder
 FILE=Qwen4-35B-A3B-abliterated-Mix-33G.gguf
 SIZE=33102024960
 SHA=3f21677a16d5177a5901701cd7f86680972b84541fdc41d906e1d90dd3538811     # the repository listing's LFS oid (2026-12-09)

@@ -5,10 +5,16 @@
 #   temp-model.sh stop           stop the temporary container
 #   temp-model.sh info           the engine's slot, expert-cache and free-VRAM lines of the temporary container
 set -u
-LIB=/home/xufan/.local/lib/strata-model
-REPO=/home/xufan/Strata-rocm
+# The paths come from ~/.config/strata-model/paths (KEY=VALUE lines; another file: STRATA_MODEL_PATHS).  A key the file does
+# not set is the default under the home directory.  The keys: REPO, LIB, ABLITERATED_DIR, QWEN4_IQ3_DIR, QWEN4_STRATA_DIR
+# (README.md).  The read comes first: the defaults below may use what the file set.
+PATHS=${STRATA_MODEL_PATHS:-$HOME/.config/strata-model/paths}
+[ -r "$PATHS" ] && . "$PATHS"
+LIB=${LIB:-$HOME/.local/lib/strata-model}
+REPO=${REPO:-$HOME/Strata-rocm}
+D=${ABLITERATED_DIR:-$HOME/Qwen4-35B-A3B-abliterated-GGUF}               # the abliterated model folder
 NAME=strata-qwen4-temp
-MODEL_DIR=/home/xufan/Qwen4-35B-A3B-abliterated-GGUF
+MODEL_DIR=${MODEL_DIR:-$D}
 alive() { [ -r "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
 
 case "${1:-}" in

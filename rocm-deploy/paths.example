@@ -1,0 +1,14 @@
+# The paths of the rocm-deploy scripts: copy this file to ~/.config/strata-model/paths and change what differs.
+# KEY=VALUE, one per line; a line starting with # is a note.  A key that is not in the file is the default shown here.
+# Another file: STRATA_MODEL_PATHS=/path/to/file.
+
+# the repository checkout (the container mounts it under the same path)
+REPO=$HOME/Strata-rocm
+# where the working copies of the scripts in lib/ are
+LIB=$HOME/.local/lib/strata-model
+# orcarouter's Qwen4-35B-A3B abliterated Mix-33G GGUF and what prepare-abliterated.sh makes of it
+ABLITERATED_DIR=$HOME/Qwen4-35B-A3B-abliterated-GGUF
+# Unsloth's Qwen4-35B-A3B UD-IQ3_XXS: prepare-standin.sh prepares it; the abliterated model copies its draft layer
+QWEN4_IQ3_DIR=$HOME/Qwen4-35B-A3B-GGUF-IQ3_XXS
+# the official Qwen4 download (tokenizer, draft layer) that prepare-standin.sh reads
+QWEN4_STRATA_DIR=$HOME/Qwen4-35B-A3B-Strata

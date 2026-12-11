@@ -12,7 +12,14 @@ NAME=${1:-strata-qwen4}
 CONFIG=${2:-strata-qwen4-35b-a3b.json}
 TEMP=${3:-}
 # the model folder the container mounts: the environment's MODEL_DIR, else the UD-IQ3_XXS folder of the 2026-12-07 test
-MODEL_DIR=${MODEL_DIR:-/home/xufan/Qwen4-35B-A3B-GGUF-IQ3_XXS}
+# The paths come from ~/.config/strata-model/paths (KEY=VALUE lines; another file: STRATA_MODEL_PATHS).  A key the file does
+# not set is the default under the home directory.  The keys: REPO, LIB, ABLITERATED_DIR, QWEN4_IQ3_DIR, QWEN4_STRATA_DIR
+# (README.md).  The read comes first: the defaults below may use what the file set.
+PATHS=${STRATA_MODEL_PATHS:-$HOME/.config/strata-model/paths}
+[ -r "$PATHS" ] && . "$PATHS"
+REPO=${REPO:-$HOME/Strata-rocm}
+QWEN4_IQ3_DIR=${QWEN4_IQ3_DIR:-$HOME/Qwen4-35B-A3B-GGUF-IQ3_XXS}                # Unsloth UD-IQ3_XXS
+MODEL_DIR=${MODEL_DIR:-$QWEN4_IQ3_DIR}
 if docker container inspect "$NAME" >/dev/null 2>&1; then
   echo "container $NAME already exists: not replaced"; exit 1
 fi
@@ -27,9 +34,9 @@ docker create --name "$NAME" $RESTART \
   --security-opt label=disable \
   -e PATH=/opt/rocm/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
   -e ROCM_BUILD=7.14.0-gfx906+20260802001858 -e ROCM_PATH=/opt/rocm \
-  -v /home/xufan/Strata-rocm:/home/xufan/Strata-rocm \
+  -v "$REPO:$REPO" \
   -v "$MODEL_DIR:$MODEL_DIR" \
-  -w /home/xufan/Strata-rocm \
+  -w "$REPO" \
   mixa3607/rocm-gfx906:7.14-complete \
   .venv-906/bin/python -m terminal.serve.server --engine strata --config "$CONFIG" --port 8080 >/dev/null
 docker ps -a --filter "name=^$NAME\$" --format '{{.Names}}  {{.Image}}  {{.Status}}'

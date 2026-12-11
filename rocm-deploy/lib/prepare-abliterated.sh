@@ -13,17 +13,23 @@
 # not depend on the other folder.  The file's own MTP head is Q5_K, which tools/mtp_qwen4_rt.py does not read (it takes the Q8_0
 # sidecar), so it is not used.
 #
-# The tools run in a throwaway ROCm container as the user (uid 1000).  Each step is skipped when its output is already there.
+# The tools run in a throwaway ROCm container as the user (the user who runs it).  Each step is skipped when its output is already there.
 set -u
-D=/home/xufan/Qwen4-35B-A3B-abliterated-GGUF
+# The paths come from ~/.config/strata-model/paths (KEY=VALUE lines; another file: STRATA_MODEL_PATHS).  A key the file does
+# not set is the default under the home directory.  The keys: REPO, LIB, ABLITERATED_DIR, QWEN4_IQ3_DIR, QWEN4_STRATA_DIR
+# (README.md).  The read comes first: the defaults below may use what the file set.
+PATHS=${STRATA_MODEL_PATHS:-$HOME/.config/strata-model/paths}
+[ -r "$PATHS" ] && . "$PATHS"
+D=${ABLITERATED_DIR:-$HOME/Qwen4-35B-A3B-abliterated-GGUF}               # the abliterated model folder
+REPO=${REPO:-$HOME/Strata-rocm}
+QWEN4_IQ3_DIR=${QWEN4_IQ3_DIR:-$HOME/Qwen4-35B-A3B-GGUF-IQ3_XXS}   # Unsloth UD-IQ3_XXS: the draft layer and the picture encoder
 FILE=Qwen4-35B-A3B-abliterated-Mix-33G.gguf
 SRC=$D/$FILE
 PREP=$D/prepared
 TRUNK=$PREP/trunk40-abliterated-mix-33g.gguf
-REPO=/home/xufan/Strata-rocm
 PACK=$REPO/packs/qwen4-abliterated-mix-33g
-MTP_FROM=/home/xufan/Qwen4-35B-A3B-GGUF-IQ3_XXS/prepared/mtp-rt
-MMPROJ_FROM=/home/xufan/Qwen4-35B-A3B-GGUF-IQ3_XXS/mmproj-BF16.gguf      # Unsloth's picture encoder (the official one; this file has none)
+MTP_FROM=$QWEN4_IQ3_DIR/prepared/mtp-rt
+MMPROJ_FROM=$QWEN4_IQ3_DIR/mmproj-BF16.gguf      # Unsloth's picture encoder (the official one; this file has none)
 IMG=mixa3607/rocm-gfx906:7.14-complete
 LOG=$D/prepare-abliterated.log
 PY=$REPO/.venv-906/bin/python
@@ -32,7 +38,7 @@ mkdir -p "$PREP"
 : > "$LOG"
 say() { echo "$(date '+%F %H:%M:%S') $*" | tee -a "$LOG"; }
 in_ct() {   # run a shell snippet in the throwaway container, as the user
-  docker run --rm -u 1000:1000 -e HOME=/tmp/home -e PYTHONDONTWRITEBYTECODE=1 \
+  docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp/home -e PYTHONDONTWRITEBYTECODE=1 \
     -v "$REPO:$REPO" -v "$D:$D" -w "$REPO/terminal" "$IMG" bash -c "mkdir -p /tmp/home; $1" >> "$LOG" 2>&1
 }
 

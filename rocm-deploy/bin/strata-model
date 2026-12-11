@@ -26,7 +26,12 @@
 
 set -u
 PORT=8080
-REPO=/home/xufan/Strata-rocm
+# The paths come from ~/.config/strata-model/paths (KEY=VALUE lines; another file: STRATA_MODEL_PATHS).  A key the file does
+# not set is the default under the home directory.  The keys: REPO, LIB, ABLITERATED_DIR, QWEN4_IQ3_DIR, QWEN4_STRATA_DIR
+# (README.md).  The read comes first: the defaults below may use what the file set.
+PATHS=${STRATA_MODEL_PATHS:-$HOME/.config/strata-model/paths}
+[ -r "$PATHS" ] && . "$PATHS"
+REPO=${REPO:-$HOME/Strata-rocm}
 STOP_TIMEOUT=120          # seconds the engine gets to shut down
 LOAD_TIMEOUT=1800         # seconds to wait for a model to load
 

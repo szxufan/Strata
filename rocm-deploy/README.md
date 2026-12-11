@@ -2,9 +2,25 @@
 
 This machine runs Strata's engine for AMD Instinct MI60 / MI50 (gfx906) in Docker, one container per model. The containers share
 port 8080 and the two cards, so one runs at a time. These are the scripts that were used to set that up and to test it; the
-working copies are `~/.local/bin/strata-model` and `~/.local/lib/strata-model/`. Every path in them is this machine's.
+working copies are `~/.local/bin/strata-model` and `~/.local/lib/strata-model/`.
 
 Every model answers to the model name `qwen3.8-flash-next`, so a client's setting survives a switch.
+
+## Paths: `~/.config/strata-model/paths`
+
+No path is written in the scripts. Each one reads `~/.config/strata-model/paths` (`KEY=VALUE` lines; the template is
+[`paths.example`](paths.example)) and takes a key the file does not set from the default, which is under the home directory:
+
+| key | default | what it is |
+| --- | --- | --- |
+| `REPO` | `$HOME/Strata-rocm` | the repository checkout; the container mounts it under the same path |
+| `LIB` | `$HOME/.local/lib/strata-model` | the working copies of the scripts in `lib/` |
+| `ABLITERATED_DIR` | `$HOME/Qwen4-35B-A3B-abliterated-GGUF` | the abliterated Mix-33G model folder |
+| `QWEN4_IQ3_DIR` | `$HOME/Qwen4-35B-A3B-GGUF-IQ3_XXS` | Unsloth's UD-IQ3_XXS (its draft layer is copied for the abliterated model) |
+| `QWEN4_STRATA_DIR` | `$HOME/Qwen4-35B-A3B-Strata` | the official download: tokenizer, draft layer |
+
+Another file: `STRATA_MODEL_PATHS=/path/to/file`. A script that runs inside the ROCm container (`make_qwen4_config.py`) gets
+`REPO` from the script that starts the container, because the container's home directory is not the user's.
 
 ## `bin/strata-model`: which model is serving, and how to change it
 

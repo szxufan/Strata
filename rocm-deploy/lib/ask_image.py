@@ -16,7 +16,23 @@ import urllib.request
 import zlib
 from pathlib import Path
 
-REPO = Path("/home/xufan/Strata-rocm")
+
+def setting(key, default):
+    """A path from ~/.config/strata-model/paths (KEY=VALUE lines; the environment's STRATA_MODEL_PATHS names another file); the default
+    when the file or the line is not there."""
+    import os
+    f = Path(os.environ.get("STRATA_MODEL_PATHS") or Path.home() / ".config" / "strata-model" / "paths")
+    if f.is_file():
+        for line in f.read_text(encoding="utf-8").splitlines():
+            k, sep, v = line.strip().partition("=")
+            if sep and k.strip() == key and v.strip():
+                value = v.strip()
+                if value[0] == "'":                                     # as in the shell: single quotes keep all, a bare
+                    return Path(value[1:value.rfind("'")])              # $HOME or double quotes let it expand
+                return Path(os.path.expandvars(value).replace('"', "")).expanduser()
+    return Path(default)
+
+REPO = setting("REPO", Path.home() / "Strata-rocm")
 ap = argparse.ArgumentParser()
 ap.add_argument("--config", default="strata-qwen4-35b-a3b.json")
 ap.add_argument("--url", default="http://127.0.0.1:8080")
