@@ -127,3 +127,9 @@ node_modules/
 
 # scratch folder of local audit scripts (never committed)
 _tmp_audit/
+
+# ROCm (gfx906) source build on this machine: the build container's venv, the engine it builds, and the llama.cpp checkout
+/.venv-906/
+/engine/strata
+/engine/BUILD.json
+/third_party/
